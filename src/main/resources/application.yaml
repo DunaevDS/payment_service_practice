@@ -1,0 +1,105 @@
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/payments}
+    username: ${DB_USERNAME:payments}
+    password: ${DB_PASSWORD:payments}
+    hikari:
+      # REQUIRES_NEW-аудит берёт второе соединение из этого же пула; нужен запас минимум в 2 раза.
+      maximum-pool-size: 20
+      minimum-idle: 5
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 10
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        # Ограничиваем время ожидания метаданных/доставки, чтобы не держать транзакцию outbox бесконечно.
+        max.block.ms: 3000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 8000
+    template:
+      observation-enabled: true
+  task:
+    scheduling:
+      # Outbox publisher и settlement не должны блокировать друг друга в общем scheduler-потоке.
+      pool:
+        size: 4
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  defaults:
+    metrics:
+      export:
+        enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    tags:
+      application: payment-service
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+app:
+  jwt:
+    # Секрет обязателен: без него приложение не стартует (минимум 32 байта).
+    secret: ${JWT_SECRET}
+    issuer: payment-service
+    access-ttl: PT15M
+    refresh-ttl: P7D
+  outbox:
+    topic: payment-events
+    poll-interval-ms: 500
+    batch-size: 50
+    send-timeout-ms: 9000
+  settlement:
+    delay: PT30S
+    poll-interval-ms: 1000
+    batch-size: 100
+
+logging:
+  level:
+    root: INFO
+    org.apache.kafka: WARN
+    org.hibernate.SQL: WARN
