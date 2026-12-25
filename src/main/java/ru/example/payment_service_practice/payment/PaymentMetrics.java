@@ -1,5 +1,7 @@
 package ru.example.payment_service_practice.payment;
 
+import java.util.concurrent.TimeUnit;
+
 import org.springframework.stereotype.Component;
 
 import io.micrometer.core.instrument.Counter;
@@ -34,13 +36,24 @@ public class PaymentMetrics {
 
     /** Увеличивает счётчик операций и фиксирует длительность с тегами operation и result. */
     public void recordOperation(String operation, String result, Timer.Sample sample) {
-        registry.counter(OPERATIONS, "operation", operation, "result", result).increment();
+        incrementOperation(operation, result);
         if (sample != null) {
-            sample.stop(Timer.builder(OPERATION_DURATION)
-                    .tag("operation", operation)
-                    .tag("result", result)
-                    .register(registry));
+            sample.stop(operationTimer(operation, result));
         }
+    }
+
+    /** Увеличивает счётчик операций и записывает ранее измеренную длительность в наносекундах. */
+    public void recordOperation(String operation, String result, long durationNanos) {
+        incrementOperation(operation, result);
+        operationTimer(operation, result).record(durationNanos, TimeUnit.NANOSECONDS);
+    }
+
+    private void incrementOperation(String operation, String result) {
+        registry.counter(OPERATIONS, "operation", operation, "result", result).increment();
+    }
+
+    private Timer operationTimer(String operation, String result) {
+        return registry.timer(OPERATION_DURATION, "operation", operation, "result", result);
     }
 
     /** Увеличивает счётчик воспроизведённых идемпотентных ответов. */

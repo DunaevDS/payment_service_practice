@@ -2,6 +2,7 @@ package ru.example.payment_service_practice.audit;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -54,6 +55,29 @@ public class AuditService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void log(UUID userId, AuditAction action, String entityType, String entityId) {
         log(userId, action, entityType, entityId, Map.of());
+    }
+
+    /** Данные одной записи для пакетного аудита. */
+    public record AuditEntry(UUID userId, AuditAction action, String entityType, String entityId,
+            Map<String, Object> details) {
+    }
+
+    /**
+     * Сохраняет весь пакет аудита в одной независимой транзакции вместо отдельной транзакции на запись.
+     * При ошибке откатывается весь пакет, а исключение передаётся вызывающему коду для отката бизнес-транзакции.
+     * Hibernate выполняет INSERT по одному из-за IDENTITY, но использует одно соединение для всего пакета.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void logAll(List<AuditEntry> entries) {
+        List<AuditLog> auditLogs = entries.stream()
+                .map(entry -> new AuditLog(entry.userId(), entry.action().name(), entry.entityType(), entry.entityId(),
+                        serialize(entry.details()), Instant.now(clock)))
+                .toList();
+        repository.saveAll(auditLogs);
+        for (AuditEntry entry : entries) {
+            log.debug("Запись аудита сохранена: action={}, entityType={}, entityId={}",
+                    entry.action(), entry.entityType(), entry.entityId());
+        }
     }
 
     /** Сериализует детали действия в JSON; при ошибке сохраняет строковое представление. */
